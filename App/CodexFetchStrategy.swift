@@ -1,50 +1,51 @@
 import Foundation
 import ClaudeUsageCore
 
-/// Codex fetch: mint a Bearer token from the chatgpt.com session, resolve the
-/// account id (JWT claim, then accounts/check), then GET /backend-api/wham/usage.
-/// On failure returns a granular diagnostic in `.transient(...)` so we can see
-/// exactly which step broke from the app UI.
+/// Codex fetch from a logged-in chatgpt.com session. Tries the same-origin
+/// `/backend-api/wham/usage` call with cookies (and, as a backup, a Bearer token
+/// if `/api/auth/session` exposes one). On failure returns a compact diagnostic
+/// in `.transient(...)` so the failing step is visible in the app UI.
 struct CodexFetchStrategy: ProviderFetchStrategy {
     func fetch(_ service: UsageService) async -> UsageFetchOutcome {
         let js = """
         async function run() {
-          const out = { sessionStatus: 0, hasToken: false, acct: '', acctSrc: 'none', whamStatus: 0, bodyLen: 0, body: '' };
-          const s = await fetch('/api/auth/session', { credentials: 'include' });
-          out.sessionStatus = s.status;
-          if (s.status !== 200) return out;
-          const sj = await s.json();
-          const token = sj.accessToken || '';
-          out.hasToken = !!token;
-          if (!token) return out;
+          const out = { s: 0, keys: '', acct: '', wc: 0, wb: 0, body: '' };
+          const sess = await fetch('/api/auth/session', { credentials: 'include' });
+          out.s = sess.status;
+          let sj = {};
+          try { sj = await sess.json(); } catch (e) { out.keys = 'NOTJSON'; }
+          if (sj && typeof sj === 'object' && !out.keys) out.keys = Object.keys(sj).join(',');
+          const token = (sj && sj.accessToken) || '';
+
           try {
-            const part = token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
-            const p = JSON.parse(atob(part));
-            const a = p['https://api.openai.com/auth'] || {};
-            if (a.chatgpt_account_id) { out.acct = a.chatgpt_account_id; out.acctSrc = 'jwt'; }
+            const ac = await fetch('/backend-api/accounts/check/v4-2023-04-27', { credentials: 'include' });
+            if (ac.status === 200) {
+              const aj = await ac.json();
+              const ord = aj.account_ordering || [];
+              if (ord.length) out.acct = ord[0];
+              else if (aj.accounts) { const k = Object.keys(aj.accounts)[0]; if (k) out.acct = k; }
+            }
           } catch (e) {}
-          if (!out.acct) {
+
+          // 1) cookie-only (same-origin)
+          try {
+            const h = { 'Accept': 'application/json' };
+            if (out.acct) h['ChatGPT-Account-Id'] = out.acct;
+            const u1 = await fetch('/backend-api/wham/usage', { credentials: 'include', headers: h });
+            out.wc = u1.status;
+            if (u1.status === 200) out.body = await u1.text();
+          } catch (e) { out.wc = -1; }
+
+          // 2) bearer (only if cookie path failed and we have a token)
+          if (!out.body && token) {
             try {
-              const ac = await fetch('/backend-api/accounts/check/v4-2023-04-27', {
-                credentials: 'include', headers: { 'Authorization': 'Bearer ' + token } });
-              if (ac.status === 200) {
-                const aj = await ac.json();
-                const ord = aj.account_ordering || [];
-                if (ord.length) { out.acct = ord[0]; out.acctSrc = 'check'; }
-                else if (aj.accounts) {
-                  const k = Object.keys(aj.accounts)[0];
-                  if (k) { out.acct = (aj.accounts[k].account && aj.accounts[k].account.account_id) || k; out.acctSrc = 'check2'; }
-                }
-              }
-            } catch (e) {}
+              const h = { 'Accept': 'application/json', 'Authorization': 'Bearer ' + token };
+              if (out.acct) h['ChatGPT-Account-Id'] = out.acct;
+              const u2 = await fetch('/backend-api/wham/usage', { credentials: 'include', headers: h });
+              out.wb = u2.status;
+              if (u2.status === 200) out.body = await u2.text();
+            } catch (e) { out.wb = -1; }
           }
-          const u = await fetch('/backend-api/wham/usage', {
-            credentials: 'include',
-            headers: { 'Authorization': 'Bearer ' + token, 'ChatGPT-Account-Id': out.acct, 'Accept': 'application/json' } });
-          out.whamStatus = u.status;
-          const body = await u.text();
-          out.bodyLen = body.length;
-          if (u.status === 200) out.body = body;
           return out;
         }
         return JSON.stringify(await run());
@@ -53,24 +54,20 @@ struct CodexFetchStrategy: ProviderFetchStrategy {
               let obj = try? JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [String: Any] else {
             return .transient("cx-eval-nil")
         }
-        let sStatus = obj["sessionStatus"] as? Int ?? 0
-        let hasToken = obj["hasToken"] as? Bool ?? false
+        let s = obj["s"] as? Int ?? 0
+        let keys = obj["keys"] as? String ?? "?"
         let acct = obj["acct"] as? String ?? ""
-        let acctSrc = obj["acctSrc"] as? String ?? "none"
-        let whamStatus = obj["whamStatus"] as? Int ?? 0
+        let wc = obj["wc"] as? Int ?? 0
+        let wb = obj["wb"] as? Int ?? 0
 
-        if sStatus != 200 { return .needsLogin }
-        if !hasToken { return .transient("cx-notoken") }
+        if s != 200 { return .needsLogin }
         if !acct.isEmpty { service.store.accountId = acct }
 
-        if whamStatus == 200, let body = obj["body"] as? String,
+        if let body = obj["body"] as? String, !body.isEmpty,
            let snap = try? CodexUsageParser.parse(Data(body.utf8), now: Date()) {
             return .success(snap)
         }
-        if whamStatus == 200 {
-            let len = obj["bodyLen"] as? Int ?? 0
-            return .transient("cx-parse(len \(len))")
-        }
-        return .transient("cx wham=\(whamStatus) acct=\(acct.isEmpty ? "EMPTY" : acctSrc)")
+        let acctTag = acct.isEmpty ? "none" : "ok"
+        return .transient("cx s=\(s) k=[\(keys.prefix(40))] acct=\(acctTag) wc=\(wc) wb=\(wb)")
     }
 }
