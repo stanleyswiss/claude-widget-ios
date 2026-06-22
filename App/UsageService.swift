@@ -66,6 +66,12 @@ final class UsageService: NSObject, WKNavigationDelegate, WKUIDelegate {
         if webView === popupHost?.popup { popupHost?.popup = nil }
     }
 
+    /// Reload the main page after an OAuth popup so it picks up the new session.
+    func reloadAfterAuth() {
+        isLoaded = false
+        webView.load(URLRequest(url: config.loginURL))
+    }
+
     private func resumeWaiters() {
         let conts = loadContinuations; loadContinuations.removeAll(); conts.forEach { $0.resume() }
     }

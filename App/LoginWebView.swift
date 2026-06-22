@@ -48,7 +48,8 @@ struct LoginSheet: View {
                 .onDisappear { service.popupHost = nil }
                 .fullScreenCover(isPresented: Binding(
                     get: { host.popup != nil },
-                    set: { if !$0 { host.popup = nil } })) {
+                    set: { if !$0 { host.popup = nil } }),
+                    onDismiss: { service.reloadAfterAuth() }) {
                     if let popup = host.popup {
                         NavigationStack {
                             ExistingWebView(webView: popup)
