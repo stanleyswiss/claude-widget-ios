@@ -19,4 +19,11 @@ struct ProviderConfig {
         loginURL: URL(string: ClaudeAPI.base + "/")!,
         defaultAccentHex: "#FF9500",
         strategy: ClaudeFetchStrategy())
+
+    static let codex = ProviderConfig(
+        provider: .codex,
+        displayName: "Codex",
+        loginURL: URL(string: ChatGPTAPI.loginURL)!,
+        defaultAccentHex: "#30D158",
+        strategy: CodexFetchStrategy())
 }

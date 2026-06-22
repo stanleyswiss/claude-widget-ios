@@ -23,7 +23,7 @@ final class AppModel: ObservableObject {
         store.migrateLegacyKeysIfNeeded()
         self.store = store
 
-        let configs: [ProviderConfig] = [.claude]   // Phase 2 appends .codex
+        let configs: [ProviderConfig] = [.claude, .codex]
         self.providers = configs.map(\.provider)
         var svc: [Provider: UsageService] = [:]
         for c in configs { svc[c.provider] = UsageService(config: c, store: store) }
