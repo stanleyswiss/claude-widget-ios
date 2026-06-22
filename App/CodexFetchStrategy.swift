@@ -8,7 +8,6 @@ import ClaudeUsageCore
 /// Codex URLs and reports which one stays on a Codex page with content.
 struct CodexFetchStrategy: ProviderFetchStrategy {
     private let candidates = [
-        "/codex",
         "/codex/settings/usage",
         "/codex/cloud/settings/usage",
         "/codex/cloud/settings/analytics",
@@ -19,7 +18,7 @@ struct CodexFetchStrategy: ProviderFetchStrategy {
         let scanJS = """
         const out = { path: location.pathname, n: 0, lines: [] };
         const ls = (document.body.innerText || '').split('\\n').map(s => s.trim()).filter(Boolean);
-        out.lines = ls.filter(l => /%|\\b5\\s*?h\\b|5[- ]hour|weekly|\\b7[\\s-]?d\\b|reset|remaining|limit|credit|code\\s*review|usage/i.test(l)).slice(0, 40);
+        out.lines = ls.filter(l => /%|\\b5\\s*?h\\b|5[- ]hour|weekly|\\b7[\\s-]?d\\b|reset|remaining|limit|credit|code\\s*review/i.test(l)).slice(0, 40);
         out.n = out.lines.length;
         return JSON.stringify(out);
         """
@@ -35,12 +34,15 @@ struct CodexFetchStrategy: ProviderFetchStrategy {
             let landed = obj["path"] as? String ?? "?"
             let n = obj["n"] as? Int ?? 0
             let lines = (obj["lines"] as? [String]) ?? []
-            report.append("\(path)->\(landed)(\(n))")
+            report.append("\(landed)(\(n))")
 
-            if landed.contains("codex"), n >= 2 {
+            // A real Codex settings sub-page (not the marketing splash at /codex).
+            if landed.contains("/codex/"), landed.contains("setting") || landed.contains("analytic") || landed.contains("usage") {
                 if let snap = parse(lines: lines, now: Date()) { return .success(snap) }
-                let dump = String(lines.prefix(20).joined(separator: " | ").prefix(300))
-                return .transient("cx OK \(landed) :: \(dump)")
+                if n >= 1 {
+                    let dump = String(lines.prefix(20).joined(separator: " | ").prefix(320))
+                    return .transient("cx OK \(landed) :: \(dump)")
+                }
             }
         }
         return .transient("cx none " + String(report.joined(separator: " ; ").prefix(340)))
