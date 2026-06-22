@@ -38,6 +38,9 @@ enum BackgroundRefresh {
         guard let store = SharedStore.appGroup() else { return false }
         var anySuccess = false
         for provider in Provider.allCases {
+            // Codex usage requires the rendered SPA (sentinel-gated API), so it
+            // can't be fetched headlessly — it only updates on app open.
+            if provider == .codex { continue }
             guard let creds = Keychain.loadCredentials(for: provider) else { continue }
             let outcome = await fetchOne(provider, creds: creds, store: store)
             switch outcome {

@@ -11,7 +11,7 @@ public enum ChatGPTAPI {
     public static let base = "https://chatgpt.com"
     public static let sessionPath = "/api/auth/session"
     public static let usagePath = "/backend-api/wham/usage"
-    public static let usagePageURL = base + "/codex/settings/usage"
+    public static let usagePageURL = base + "/codex/cloud/settings/analytics#usage"
     public static let loginURL = base + "/"
 }
 

@@ -1,58 +1,78 @@
 import Foundation
 import ClaudeUsageCore
 
-/// Codex fetch from a logged-in chatgpt.com session. Confirms the session is
-/// actually signed in (not an anonymous session), resolves the account id, mints
-/// the Bearer token from `/api/auth/session`, then GETs `/backend-api/wham/usage`.
-/// On failure returns a compact diagnostic in `.transient(...)`.
+/// Codex usage can't be read via the API from a third-party webview — the
+/// `/wham/usage` endpoint is sentinel/proof-of-work gated (cookie-only is 401 and
+/// no Bearer token is obtainable from the web session). So, like CodexBar's web
+/// path, we navigate to the rendered Codex usage page and scrape the numbers.
+///
+/// This build parses only when the page states "used"/"remaining" explicitly; on
+/// anything else it returns a diagnostic dump of the usage-relevant lines so the
+/// exact on-page wording can drive the final parser.
 struct CodexFetchStrategy: ProviderFetchStrategy {
     func fetch(_ service: UsageService) async -> UsageFetchOutcome {
+        let usageURL = URL(string: ChatGPTAPI.usagePageURL)!
+        await service.loadPage(usageURL)
+
         let js = """
-        async function run() {
-          const out = { loggedIn: false, keys: '', tokLen: 0, acct: '', wb: 0, body: '' };
-          let sj = {};
-          try { const sess = await fetch('/api/auth/session', { credentials: 'include' }); if (sess.status === 200) sj = await sess.json(); } catch (e) {}
-          if (sj && typeof sj === 'object') out.keys = Object.keys(sj).join(',');
-          out.loggedIn = !!(sj && (sj.user || sj.accessToken));
-          const token = (sj && sj.accessToken) || '';
-          out.tokLen = token.length;
-          if (!out.loggedIn) return out;
-
-          try {
-            const ac = await fetch('/backend-api/accounts/check/v4-2023-04-27', { credentials: 'include' });
-            if (ac.status === 200) { const aj = await ac.json(); const ord = aj.account_ordering || []; if (ord.length) out.acct = ord[0]; else if (aj.accounts) { const k = Object.keys(aj.accounts)[0]; if (k) out.acct = k; } }
-          } catch (e) {}
-
-          if (token) {
-            try {
-              const h = { 'Accept': 'application/json', 'Authorization': 'Bearer ' + token };
-              if (out.acct) h['ChatGPT-Account-Id'] = out.acct;
-              const u = await fetch('/backend-api/wham/usage', { credentials: 'include', headers: h });
-              out.wb = u.status;
-              if (u.status === 200) out.body = await u.text();
-            } catch (e) { out.wb = -1; }
-          }
-          return out;
-        }
-        return JSON.stringify(await run());
+        const out = { path: location.pathname + location.hash, auth: '?', lines: [] };
+        try { const el = document.getElementById('client-bootstrap'); if (el) { const j = JSON.parse(el.textContent); out.auth = j.auth_status || (j.user ? 'logged_in' : 'anon'); } } catch (e) {}
+        const ls = (document.body.innerText || '').split('\\n').map(s => s.trim()).filter(Boolean);
+        out.lines = ls.filter(l => /%|\\b5\\s*?h\\b|5[- ]hour|weekly|\\b7[\\s-]?d\\b|reset|remaining|limit|credit|code\\s*review/i.test(l)).slice(0, 40);
+        return JSON.stringify(out);
         """
-        guard let raw = await service.evalJS(js),
-              let obj = try? JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [String: Any] else {
-            return .transient("cx-eval-nil")
-        }
-        let loggedIn = obj["loggedIn"] as? Bool ?? false
-        if !loggedIn { return .needsLogin }
 
-        let keys = obj["keys"] as? String ?? "?"
-        let tokLen = obj["tokLen"] as? Int ?? 0
-        let acct = obj["acct"] as? String ?? ""
-        let wb = obj["wb"] as? Int ?? 0
-        if !acct.isEmpty { service.store.accountId = acct }
-
-        if let body = obj["body"] as? String, !body.isEmpty,
-           let snap = try? CodexUsageParser.parse(Data(body.utf8), now: Date()) {
-            return .success(snap)
+        var lines: [String] = []
+        var auth = "?"
+        var path = "?"
+        for i in 0..<16 {
+            try? await Task.sleep(nanoseconds: 1_500_000_000) // let the SPA hydrate
+            guard let raw = await service.evalJS(js),
+                  let obj = try? JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [String: Any] else { continue }
+            path = obj["path"] as? String ?? path
+            auth = obj["auth"] as? String ?? auth
+            lines = (obj["lines"] as? [String]) ?? []
+            if !path.contains("codex"), i < 8 { await service.loadPage(usageURL); continue } // SPA wandered
+            if let snap = parse(lines: lines, now: Date()) { return .success(snap) }
         }
-        return .transient("cx in tok=\(tokLen) acct=\(acct.isEmpty ? "no" : "ok") wb=\(wb) k=[\(keys.prefix(40))]")
+
+        if auth == "logged_out" || auth == "anon" { return .needsLogin }
+        let dump = String(lines.prefix(24).joined(separator: " | ").prefix(360))
+        return .transient("cx p=\(path) auth=\(auth) :: \(dump)")
+    }
+
+    /// Parse only when a line states used/remaining explicitly (avoids showing wrong numbers).
+    private func parse(lines: [String], now: Date) -> UsageSnapshot? {
+        guard let five = used(in: lines, isWindow: { isFiveHour($0) }),
+              let week = used(in: lines, isWindow: { isWeekly($0) }) else { return nil }
+        return UsageSnapshot(
+            fiveHour: UsageWindow(utilization: five, resetsAt: now.addingTimeInterval(5 * 3600)),
+            sevenDay: UsageWindow(utilization: week, resetsAt: now.addingTimeInterval(7 * 86400)),
+            fetchedAt: now)
+    }
+
+    private func used(in lines: [String], isWindow: (String) -> Bool) -> Double? {
+        guard let idx = lines.firstIndex(where: isWindow) else { return nil }
+        for j in idx..<min(idx + 6, lines.count) {
+            guard let pct = firstPercent(lines[j]) else { continue }
+            let l = lines[j].lowercased()
+            if l.contains("remaining") || l.contains("left") { return max(0, 100 - pct) }
+            if l.contains("used") || l.contains("spent") || l.contains("consumed") { return pct }
+        }
+        return nil
+    }
+
+    private func isFiveHour(_ s: String) -> Bool {
+        let x = s.lowercased()
+        return x.range(of: #"\b5\s*h\b"#, options: .regularExpression) != nil || x.contains("5-hour") || x.contains("5 hour")
+    }
+    private func isWeekly(_ s: String) -> Bool {
+        let x = s.lowercased()
+        return x.contains("weekly") || x.contains("7-day") || x.contains("7 day")
+            || x.range(of: #"\b7\s*d\b"#, options: .regularExpression) != nil
+    }
+    private func firstPercent(_ s: String) -> Double? {
+        guard let r = s.range(of: #"\d{1,3}\s*%"#, options: .regularExpression) else { return nil }
+        return Double(s[r].filter { $0.isNumber })
     }
 }
