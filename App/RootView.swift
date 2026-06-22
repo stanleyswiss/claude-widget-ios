@@ -5,12 +5,14 @@ struct RootView: View {
     @EnvironmentObject var model: AppModel
     @State private var showLogin = false
 
+    private var claude: Provider { .claude }
+
     var body: some View {
         NavigationStack {
             VStack(spacing: 20) {
-                if let snap = model.snapshot {
-                    WindowRow(title: "5H", window: snap.fiveHour)
-                    WindowRow(title: "1W", window: snap.sevenDay)
+                if let snap = model.snapshots[claude] {
+                    WindowRow(title: "5H", window: snap.fiveHour, provider: claude)
+                    WindowRow(title: "1W", window: snap.sevenDay, provider: claude)
                     Text("Updated \(snap.fetchedAt, style: .relative) ago")
                         .font(.caption).foregroundStyle(.secondary)
                 } else {
@@ -20,23 +22,18 @@ struct RootView: View {
                         Text("Log in and refresh.").font(.subheadline).foregroundStyle(.secondary)
                     }
                 }
-
-                if let err = model.lastError {
+                if let err = model.lastError[claude] {
                     Text("Last issue: \(err)").font(.caption2).foregroundStyle(.orange)
                 }
-
-                Button {
-                    Task { await model.refresh() }
-                } label: {
+                Button { Task { await model.refresh(claude) } } label: {
                     Label(model.isRefreshing ? "Refreshing…" : "Refresh now", systemImage: "arrow.clockwise")
                 }
                 .buttonStyle(.borderedProminent)
                 .disabled(model.isRefreshing)
 
-                Button {
-                    showLogin = true
-                } label: {
-                    Label(model.needsLogin ? "Log in to Claude" : "Re-login to Claude", systemImage: "person.crop.circle")
+                Button { showLogin = true } label: {
+                    Label((model.needsLogin[claude] ?? false) ? "Log in to Claude" : "Re-login to Claude",
+                          systemImage: "person.crop.circle")
                 }
                 .font(.callout)
             }
@@ -47,18 +44,16 @@ struct RootView: View {
                     NavigationLink { SettingsView() } label: { Image(systemName: "gear") }
                 }
             }
-            .onChange(of: model.needsLogin) { needs in
-                if needs { showLogin = true }
-            }
+            .onChange(of: model.needsLogin[claude] ?? false) { needs in if needs { showLogin = true } }
             .sheet(isPresented: $showLogin) {
-                LoginSheet(webView: model.service.webView) {
+                LoginSheet(webView: model.service(claude).webView) {
                     showLogin = false
-                    Task { await model.refresh() }
+                    Task { await model.refresh(claude) }
                 }
             }
             .task {
-                await model.refresh()
-                if model.snapshot == nil { showLogin = true }
+                await model.refresh(claude)
+                if model.snapshots[claude] == nil { showLogin = true }
             }
         }
     }
@@ -68,8 +63,11 @@ struct WindowRow: View {
     @EnvironmentObject var model: AppModel
     let title: String
     let window: UsageWindow
+    let provider: Provider
 
-    private var color: Color { UsageTint.resolve(utilization: window.utilization, hex: model.accentColorHex) }
+    private var color: Color {
+        UsageTint.resolve(utilization: window.utilization, hex: model.accents[provider])
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -78,10 +76,8 @@ struct WindowRow: View {
                 Spacer()
                 Text(UsageFormat.percent(window.utilization)).font(.headline).foregroundStyle(color)
             }
-            ProgressView(value: min(window.utilization, 100), total: 100)
-                .tint(color)
-            Text("resets \(window.resetsAt, style: .relative)")
-                .font(.caption).foregroundStyle(.secondary)
+            ProgressView(value: min(window.utilization, 100), total: 100).tint(color)
+            Text("resets \(window.resetsAt, style: .relative)").font(.caption).foregroundStyle(.secondary)
         }
     }
 }

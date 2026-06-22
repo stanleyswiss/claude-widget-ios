@@ -36,7 +36,7 @@ enum BackgroundRefresh {
     private static func runFetch() async -> Bool {
         guard let store = SharedStore.appGroup(),
               let orgId = store.orgId,
-              let creds = Keychain.loadCredentials() else { return false }
+              let creds = Keychain.loadCredentials(for: .claude) else { return false }
 
         let outcome = await UsageRemoteFetcher.fetchUsage(
             session: .shared, orgId: orgId,
@@ -44,11 +44,11 @@ enum BackgroundRefresh {
 
         switch outcome {
         case .success(let snap):
-            store.saveSnapshot(snap)
-            store.authState = .ok
+            store.saveSnapshot(snap, for: .claude)
+            store.setAuthState(.ok, for: .claude)
             return true
         case .needsLogin:
-            store.authState = .needsLogin
+            store.setAuthState(.needsLogin, for: .claude)
             return false
         case .transient:
             return false // keep last snapshot, leave authState untouched

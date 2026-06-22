@@ -17,7 +17,7 @@ struct ClaudeUsageApp: App {
         .onChange(of: scenePhase) { phase in
             switch phase {
             case .active:
-                Task { await model.refresh() }
+                Task { await model.refreshAll() }
             case .background:
                 BackgroundRefresh.schedule()
             default:
