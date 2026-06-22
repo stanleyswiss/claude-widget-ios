@@ -1,47 +1,52 @@
 import Foundation
 import ClaudeUsageCore
 
-/// Codex usage can't be read via the API from a third-party webview — the
-/// `/wham/usage` endpoint is sentinel/proof-of-work gated (cookie-only is 401 and
-/// no Bearer token is obtainable from the web session). So, like CodexBar's web
-/// path, we navigate to the rendered Codex usage page and scrape the numbers.
-///
-/// This build parses only when the page states "used"/"remaining" explicitly; on
-/// anything else it returns a diagnostic dump of the usage-relevant lines so the
-/// exact on-page wording can drive the final parser.
+/// Codex usage can't be read via the API from a third-party webview (the
+/// `/wham/usage` endpoint is sentinel/proof-of-work gated). The only route is to
+/// scrape the rendered Codex usage page — but the right URL/route is uncertain
+/// and some deep links redirect to home. This build probes several candidate
+/// Codex URLs and reports which one stays on a Codex page with content.
 struct CodexFetchStrategy: ProviderFetchStrategy {
-    func fetch(_ service: UsageService) async -> UsageFetchOutcome {
-        let usageURL = URL(string: ChatGPTAPI.usagePageURL)!
-        await service.loadPage(usageURL)
+    private let candidates = [
+        "/codex",
+        "/codex/settings/usage",
+        "/codex/cloud/settings/usage",
+        "/codex/cloud/settings/analytics",
+        "/codex/settings/analytics",
+    ]
 
-        let js = """
-        const out = { path: location.pathname + location.hash, auth: '?', lines: [] };
-        try { const el = document.getElementById('client-bootstrap'); if (el) { const j = JSON.parse(el.textContent); out.auth = j.auth_status || (j.user ? 'logged_in' : 'anon'); } } catch (e) {}
+    func fetch(_ service: UsageService) async -> UsageFetchOutcome {
+        let scanJS = """
+        const out = { path: location.pathname, n: 0, lines: [] };
         const ls = (document.body.innerText || '').split('\\n').map(s => s.trim()).filter(Boolean);
-        out.lines = ls.filter(l => /%|\\b5\\s*?h\\b|5[- ]hour|weekly|\\b7[\\s-]?d\\b|reset|remaining|limit|credit|code\\s*review/i.test(l)).slice(0, 40);
+        out.lines = ls.filter(l => /%|\\b5\\s*?h\\b|5[- ]hour|weekly|\\b7[\\s-]?d\\b|reset|remaining|limit|credit|code\\s*review|usage/i.test(l)).slice(0, 40);
+        out.n = out.lines.length;
         return JSON.stringify(out);
         """
 
-        var lines: [String] = []
-        var auth = "?"
-        var path = "?"
-        for i in 0..<16 {
-            try? await Task.sleep(nanoseconds: 1_500_000_000) // let the SPA hydrate
-            guard let raw = await service.evalJS(js),
-                  let obj = try? JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [String: Any] else { continue }
-            path = obj["path"] as? String ?? path
-            auth = obj["auth"] as? String ?? auth
-            lines = (obj["lines"] as? [String]) ?? []
-            if !path.contains("codex"), i < 8 { await service.loadPage(usageURL); continue } // SPA wandered
-            if let snap = parse(lines: lines, now: Date()) { return .success(snap) }
-        }
+        var report: [String] = []
+        for path in candidates {
+            await service.loadPage(URL(string: ChatGPTAPI.base + path)!)
+            try? await Task.sleep(nanoseconds: 2_500_000_000)
+            guard let raw = await service.evalJS(scanJS),
+                  let obj = try? JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [String: Any] else {
+                report.append("\(path)->?"); continue
+            }
+            let landed = obj["path"] as? String ?? "?"
+            let n = obj["n"] as? Int ?? 0
+            let lines = (obj["lines"] as? [String]) ?? []
+            report.append("\(path)->\(landed)(\(n))")
 
-        if auth == "logged_out" || auth == "anon" { return .needsLogin }
-        let dump = String(lines.prefix(24).joined(separator: " | ").prefix(360))
-        return .transient("cx p=\(path) auth=\(auth) :: \(dump)")
+            if landed.contains("codex"), n >= 2 {
+                if let snap = parse(lines: lines, now: Date()) { return .success(snap) }
+                let dump = String(lines.prefix(20).joined(separator: " | ").prefix(300))
+                return .transient("cx OK \(landed) :: \(dump)")
+            }
+        }
+        return .transient("cx none " + String(report.joined(separator: " ; ").prefix(340)))
     }
 
-    /// Parse only when a line states used/remaining explicitly (avoids showing wrong numbers).
+    /// Parse only when a line states used/remaining explicitly (avoids wrong numbers).
     private func parse(lines: [String], now: Date) -> UsageSnapshot? {
         guard let five = used(in: lines, isWindow: { isFiveHour($0) }),
               let week = used(in: lines, isWindow: { isWeekly($0) }) else { return nil }
