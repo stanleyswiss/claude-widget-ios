@@ -34,6 +34,24 @@ final class CodexAuthTests: XCTestCase {
         XCTAssertNil(CodexAuth.parseAuthJSON("{}"))
     }
 
+    func testParseBareJWTToken() {
+        let token = jwt(accountId: "acc-x")
+        let t = CodexAuth.parseAuthJSON("  \(token)  ")
+        XCTAssertEqual(t?.accessToken, token)
+        XCTAssertEqual(t?.accountId, "acc-x")
+        XCTAssertEqual(t?.refreshToken, "")
+    }
+
+    func testParseDeeplyNestedAuthJSON() {
+        let json = """
+        { "openai": { "session": { "access_token": "deep-acc", "refresh_token": "deep-ref", "account_id": "deep-id" } } }
+        """
+        let t = CodexAuth.parseAuthJSON(json)
+        XCTAssertEqual(t?.accessToken, "deep-acc")
+        XCTAssertEqual(t?.refreshToken, "deep-ref")
+        XCTAssertEqual(t?.accountId, "deep-id")
+    }
+
     func testAccountIdFromJWT() {
         XCTAssertEqual(CodexAuth.accountIdFromJWT(jwt(accountId: "acc-123")), "acc-123")
         XCTAssertNil(CodexAuth.accountIdFromJWT("nope"))

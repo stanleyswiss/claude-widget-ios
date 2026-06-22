@@ -15,18 +15,40 @@ public struct CodexToken: Codable, Equatable, Sendable {
 }
 
 public enum CodexAuth {
-    /// Parse pasted `~/.codex/auth.json` (a `{ "tokens": {...} }` wrapper or a flat object).
+    /// Parse a pasted credential: full `~/.codex/auth.json` (any nesting), or a
+    /// bare access-token JWT. Deep-searches for the token fields so it tolerates
+    /// format variations.
     public static func parseAuthJSON(_ text: String) -> CodexToken? {
-        guard let data = text.data(using: .utf8),
-              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
-        let tokens = (root["tokens"] as? [String: Any]) ?? root
-        guard let access = tokens["access_token"] as? String, !access.isEmpty else { return nil }
-        let refresh = tokens["refresh_token"] as? String ?? ""
-        var account = tokens["account_id"] as? String ?? ""
-        if account.isEmpty {
-            account = accountIdFromJWT(tokens["id_token"] as? String ?? access) ?? ""
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        if let data = trimmed.data(using: .utf8),
+           let root = try? JSONSerialization.jsonObject(with: data),
+           let access = deepString(root, "access_token"), !access.isEmpty {
+            let refresh = deepString(root, "refresh_token") ?? ""
+            var account = deepString(root, "account_id") ?? ""
+            if account.isEmpty {
+                account = accountIdFromJWT(deepString(root, "id_token") ?? access) ?? ""
+            }
+            return CodexToken(accessToken: access, refreshToken: refresh, accountId: account)
         }
-        return CodexToken(accessToken: access, refreshToken: refresh, accountId: account)
+
+        // Bare access-token JWT (no refresh token; valid until expiry).
+        let bare = trimmed.trimmingCharacters(in: CharacterSet(charactersIn: "\"', "))
+        if bare.split(separator: ".").count >= 2, bare.count > 40, !bare.contains(" ") {
+            return CodexToken(accessToken: bare, refreshToken: "", accountId: accountIdFromJWT(bare) ?? "")
+        }
+        return nil
+    }
+
+    /// Recursively find the first string value for `key` anywhere in a JSON object/array.
+    private static func deepString(_ obj: Any, _ key: String) -> String? {
+        if let d = obj as? [String: Any] {
+            if let v = d[key] as? String { return v }
+            for (_, v) in d { if let r = deepString(v, key) { return r } }
+        } else if let a = obj as? [Any] {
+            for v in a { if let r = deepString(v, key) { return r } }
+        }
+        return nil
     }
 
     /// Extract `chatgpt_account_id` from a JWT's `https://api.openai.com/auth` claim.

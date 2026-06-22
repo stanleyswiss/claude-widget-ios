@@ -84,8 +84,8 @@ struct RootView: View {
                     }
                 case .codexToken:
                     CodexTokenSheet(
-                        onSave: { text in sheet = nil; Task { _ = await model.setCodexToken(fromPastedJSON: text) } },
-                        onCancel: { sheet = nil })
+                        save: { text in await model.setCodexToken(fromPastedJSON: text) },
+                        onDone: { sheet = nil })
                 }
             }
             .task {
@@ -122,14 +122,18 @@ struct WindowRow: View {
 
 /// Paste ~/.codex/auth.json to authenticate Codex (the only working Codex path).
 struct CodexTokenSheet: View {
-    let onSave: (String) -> Void
-    let onCancel: () -> Void
+    let save: (String) async -> Bool
+    let onDone: () -> Void
     @State private var text = ""
+    @State private var status: String?
+    @State private var working = false
+
+    private var empty: Bool { text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
     var body: some View {
         NavigationStack {
             VStack(alignment: .leading, spacing: 12) {
-                Text("On your Mac run `cat ~/.codex/auth.json` and paste the whole output here. The token is stored only in this device's Keychain and refreshed automatically.")
+                Text("On your Mac run `cat ~/.codex/auth.json` and paste the whole output here (or just your access_token value). Stored only in this device's Keychain and refreshed automatically.")
                     .font(.footnote).foregroundStyle(.secondary)
                 TextEditor(text: $text)
                     .font(.system(.caption, design: .monospaced))
@@ -137,14 +141,26 @@ struct CodexTokenSheet: View {
                     .textInputAutocapitalization(.never)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .overlay(RoundedRectangle(cornerRadius: 8).stroke(.quaternary))
+                if let status {
+                    Text(status).font(.caption).foregroundStyle(.orange)
+                }
             }
             .padding()
             .navigationTitle("Codex token")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel", action: onCancel) }
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel", action: onDone) }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") { onSave(text) }.disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    Button("Save") {
+                        Task {
+                            working = true; status = nil
+                            let ok = await save(text)
+                            working = false
+                            if ok { onDone() }
+                            else { status = "Couldn't read a token from that. Paste the whole ~/.codex/auth.json (or the access_token value)." }
+                        }
+                    }
+                    .disabled(empty || working)
                 }
             }
         }
