@@ -4,6 +4,7 @@ import ClaudeUsageCore
 struct RootView: View {
     @EnvironmentObject var model: AppModel
     @State private var showLogin = false
+    @State private var showCodexLogin = false
 
     private var claude: Provider { .claude }
 
@@ -22,10 +23,17 @@ struct RootView: View {
                         Text("Log in and refresh.").font(.subheadline).foregroundStyle(.secondary)
                     }
                 }
+                if let cx = model.snapshots[.codex] {
+                    Divider()
+                    Text("Codex").font(.caption).bold().foregroundStyle(.secondary)
+                    WindowRow(title: "5H", window: cx.fiveHour, provider: .codex)
+                    WindowRow(title: "1W", window: cx.sevenDay, provider: .codex)
+                }
+
                 if let err = model.lastError[claude] {
                     Text("Last issue: \(err)").font(.caption2).foregroundStyle(.orange)
                 }
-                Button { Task { await model.refresh(claude) } } label: {
+                Button { Task { await model.refreshAll() } } label: {
                     Label(model.isRefreshing ? "Refreshing…" : "Refresh now", systemImage: "arrow.clockwise")
                 }
                 .buttonStyle(.borderedProminent)
@@ -34,6 +42,12 @@ struct RootView: View {
                 Button { showLogin = true } label: {
                     Label((model.needsLogin[claude] ?? false) ? "Log in to Claude" : "Re-login to Claude",
                           systemImage: "person.crop.circle")
+                }
+                .font(.callout)
+
+                Button { showCodexLogin = true } label: {
+                    Label((model.needsLogin[.codex] ?? false) ? "Log in to ChatGPT" : "Re-login to ChatGPT",
+                          systemImage: "person.crop.circle.badge.plus")
                 }
                 .font(.callout)
             }
@@ -51,8 +65,15 @@ struct RootView: View {
                     Task { await model.refresh(claude) }
                 }
             }
+            .sheet(isPresented: $showCodexLogin) {
+                LoginSheet(webView: model.service(.codex).webView) {
+                    showCodexLogin = false
+                    Task { await model.refresh(.codex) }
+                }
+            }
             .task {
                 await model.refresh(claude)
+                await model.refresh(.codex)
                 if model.snapshots[claude] == nil { showLogin = true }
             }
         }

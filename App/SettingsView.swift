@@ -14,12 +14,22 @@ struct SettingsView: View {
                 }
                 LabeledContent("Org id", value: model.store.orgId ?? "—")
             }
+            Section("Codex") {
+                LabeledContent("Account", value: (model.needsLogin[.codex] ?? false) ? "Logged out" : "Logged in")
+                if let snap = model.snapshots[.codex] {
+                    LabeledContent("Last update") { Text(snap.fetchedAt, style: .relative) }
+                }
+                Button(role: .destructive) { Task { await model.logout(.codex) } } label: {
+                    Label("Log out of ChatGPT", systemImage: "rectangle.portrait.and.arrow.right")
+                }
+            }
             Section("Appearance") {
                 accentRow(for: claude, label: "Claude color")
+                accentRow(for: .codex, label: "Codex color")
             }
             Section("Account") {
                 Button(role: .destructive) { Task { await model.logout(claude) } } label: {
-                    Label("Log out", systemImage: "rectangle.portrait.and.arrow.right")
+                    Label("Log out of Claude", systemImage: "rectangle.portrait.and.arrow.right")
                 }
             }
             Section("About") {
