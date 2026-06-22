@@ -30,35 +30,24 @@ enum BackgroundRefresh {
         task.expirationHandler = { work.cancel() }
     }
 
-    /// Pure-network refresh (no WebKit). Claude replays harvested cookies; Codex
-    /// uses its stored OAuth token. Transient failures keep the last snapshot.
+    /// Token-based usage refresh for every provider that has a stored token.
+    /// Transient failures keep the last snapshot.
     private static func runFetch() async -> Bool {
         guard let store = SharedStore.appGroup() else { return false }
         var anySuccess = false
-
-        if let creds = Keychain.loadCredentials(for: .claude), let orgId = store.orgId {
-            let outcome = await UsageRemoteFetcher.fetchUsage(
-                session: .shared, orgId: orgId,
-                cookieHeader: creds.cookieHeader, userAgent: creds.userAgent, now: Date())
-            anySuccess = apply(outcome, to: .claude, store: store) || anySuccess
+        for spec in ProviderSpec.all {
+            guard TokenStore.load(for: spec.provider) != nil else { continue }
+            switch await OAuthUsageClient.fetch(spec) {
+            case .success(let snap):
+                store.saveSnapshot(snap, for: spec.provider)
+                store.setAuthState(.ok, for: spec.provider)
+                anySuccess = true
+            case .needsLogin:
+                store.setAuthState(.needsLogin, for: spec.provider)
+            case .transient:
+                break
+            }
         }
-
-        if CodexTokenStore.load() != nil {
-            let outcome = await CodexUsageClient.fetch()
-            anySuccess = apply(outcome, to: .codex, store: store) || anySuccess
-        }
-
         return anySuccess
-    }
-
-    private static func apply(_ outcome: UsageFetchOutcome, to p: Provider, store: SharedStore) -> Bool {
-        switch outcome {
-        case .success(let snap):
-            store.saveSnapshot(snap, for: p); store.setAuthState(.ok, for: p); return true
-        case .needsLogin:
-            store.setAuthState(.needsLogin, for: p); return false
-        case .transient:
-            return false // keep last snapshot, leave authState untouched
-        }
     }
 }

@@ -69,7 +69,7 @@ final class CodexAuthTests: XCTestCase {
     }
 
     func testParseRefreshRotatesAndKeepsAccount() {
-        let prev = CodexToken(accessToken: "old", refreshToken: "oldR", accountId: "acc")
+        let prev = OAuthToken(accessToken: "old", refreshToken: "oldR", accountId: "acc")
         let t = CodexAuth.parseRefresh(Data(#"{"access_token":"newA","refresh_token":"newR"}"#.utf8), previous: prev)
         XCTAssertEqual(t?.accessToken, "newA")
         XCTAssertEqual(t?.refreshToken, "newR")

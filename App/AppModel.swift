@@ -8,8 +8,8 @@ final class AppModel: ObservableObject {
     static let shared = AppModel()
 
     let store: SharedStore
-    let providers: [Provider]
-    let services: [Provider: UsageService]
+    let specs: [ProviderSpec] = ProviderSpec.all
+    var providers: [Provider] { specs.map(\.provider) }
 
     @Published var snapshots: [Provider: UsageSnapshot] = [:]
     @Published var needsLogin: [Provider: Bool] = [:]
@@ -23,43 +23,25 @@ final class AppModel: ObservableObject {
         store.migrateLegacyKeysIfNeeded()
         self.store = store
 
-        let configs: [ProviderConfig] = [.claude, .codex]
-        self.providers = configs.map(\.provider)
-        var svc: [Provider: UsageService] = [:]
-        for c in configs { svc[c.provider] = UsageService(config: c, store: store) }
-        self.services = svc
-
-        for c in configs {
-            snapshots[c.provider] = store.snapshot(for: c.provider)
-            needsLogin[c.provider] = store.authState(for: c.provider) == .needsLogin
-            accents[c.provider] = store.accentColorHex(for: c.provider) ?? c.defaultAccentHex
-            if c.usesWebView { svc[c.provider]?.loadSite() }
+        for spec in specs {
+            let p = spec.provider
+            snapshots[p] = store.snapshot(for: p)
+            accents[p] = store.accentColorHex(for: p) ?? spec.defaultAccentHex
+            needsLogin[p] = TokenStore.load(for: p) == nil
         }
-        // Codex auth is a stored token, not a web session.
-        if services[.codex] != nil { needsLogin[.codex] = CodexTokenStore.load() == nil }
     }
 
-    /// Store a pasted ~/.codex/auth.json and refresh Codex usage.
-    func setCodexToken(fromPastedJSON text: String) async -> Bool {
-        guard let token = CodexAuth.parseAuthJSON(text) else { return false }
-        CodexTokenStore.save(token)
-        needsLogin[.codex] = false
-        await refresh(.codex)
-        return true
-    }
-
-    func service(_ p: Provider) -> UsageService { services[p]! }
+    private func spec(_ p: Provider) -> ProviderSpec { ProviderSpec.spec(for: p) }
 
     func refresh(_ p: Provider) async {
-        guard let service = services[p] else { return }
         isRefreshing = true
         defer { isRefreshing = false }
-        switch await service.refresh() {
+        switch await OAuthUsageClient.fetch(spec(p)) {
         case .success(let s):
             snapshots[p] = s; needsLogin[p] = false; lastError[p] = nil
-            await harvest(p)
+            store.saveSnapshot(s, for: p); store.setAuthState(.ok, for: p)
         case .needsLogin:
-            needsLogin[p] = true
+            needsLogin[p] = true; store.setAuthState(.needsLogin, for: p)
         case .transient(let why):
             lastError[p] = why
         }
@@ -68,39 +50,26 @@ final class AppModel: ObservableObject {
 
     func refreshAll() async { for p in providers { await refresh(p) } }
 
+    /// Store a pasted credential for a provider and refresh its usage.
+    func setToken(_ p: Provider, fromPasted text: String) async -> Bool {
+        guard let token = spec(p).parseToken(text) else { return false }
+        TokenStore.save(token, for: p)
+        needsLogin[p] = false
+        await refresh(p)
+        return true
+    }
+
     func setAccent(_ hex: String, for p: Provider) {
         accents[p] = hex
         store.setAccentColorHex(hex, for: p)
         WidgetCenter.shared.reloadAllTimelines()
     }
 
-    func logout(_ p: Provider) async {
-        guard let service = services[p] else { return }
-        if service.config.usesWebView {
-            await service.clearSession()
-            service.loadSite()
-        }
-        Keychain.deleteCredentials(for: p)
-        if p == .codex { CodexTokenStore.delete() }
+    func logout(_ p: Provider) {
+        TokenStore.delete(for: p)
         snapshots[p] = nil
         needsLogin[p] = true
+        store.setAuthState(.needsLogin, for: p)
         WidgetCenter.shared.reloadAllTimelines()
-    }
-
-    /// Harvest cookies + UA for the background URLSession path.
-    private func harvest(_ p: Provider) async {
-        guard let service = services[p], service.config.usesWebView else { return }
-        let ua = await service.evalJS("return navigator.userAgent;")
-        guard let ua, !ua.isEmpty else { return }
-        let cookieStore = service.webView.configuration.websiteDataStore.httpCookieStore
-        let cookies: [HTTPCookie] = await withCheckedContinuation { cont in
-            cookieStore.getAllCookies { cont.resume(returning: $0) }
-        }
-        let host = service.config.loginURL.host ?? ""
-        let bare = host.replacingOccurrences(of: "www.", with: "")
-        let mine = cookies.filter { bare.contains($0.domain.replacingOccurrences(of: "www.", with: "")) || $0.domain.contains(bare) }
-        guard !mine.isEmpty else { return }
-        let header = mine.map { "\($0.name)=\($0.value)" }.joined(separator: "; ")
-        Keychain.saveCredentials(Credentials(cookieHeader: header, userAgent: ua), for: p)
     }
 }

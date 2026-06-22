@@ -1,17 +1,17 @@
 import Foundation
 
-public enum ClaudeAPI {
-    public static let base = "https://claude.ai"
-    public static let loginURL = base + "/login"
-    public static let orgsPath = "/api/organizations"
-    public static func usagePath(org: String) -> String { "/api/organizations/\(org)/usage" }
+/// Anthropic OAuth usage API (token pasted from ~/.claude/.credentials.json).
+public enum AnthropicAPI {
+    public static let usageURL = "https://api.anthropic.com/api/oauth/usage"
+    public static let oauthBeta = "oauth-2025-04-20"
+    public static let oauthTokenURL = "https://console.anthropic.com/v1/oauth/token"
+    public static let oauthClientID = "9d1c250a-e61b-44d9-88ed-5944d1962f5e"
 }
 
+/// ChatGPT/Codex usage API (token pasted from ~/.codex/auth.json).
 public enum ChatGPTAPI {
     public static let base = "https://chatgpt.com"
     public static let usagePath = "/backend-api/wham/usage"
-    public static let loginURL = base + "/"
-    // Codex CLI OAuth (token pasted from ~/.codex/auth.json; refreshed as needed).
     public static let oauthClientID = "app_EMoamEEZ73f0CkXaXp7hrann"
     public static let oauthTokenURL = "https://auth.openai.com/oauth/token"
 }

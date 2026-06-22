@@ -12,9 +12,9 @@ final class ModelsTests: XCTestCase {
         XCTAssertEqual(decoded, snap)
     }
 
-    func testConstantsUsagePath() {
-        XCTAssertEqual(ClaudeAPI.usagePath(org: "abc"), "/api/organizations/abc/usage")
-        XCTAssertEqual(ClaudeAPI.orgsPath, "/api/organizations")
+    func testConstants() {
         XCTAssertTrue(AppConfig.appGroupID.hasPrefix("group."))
+        XCTAssertEqual(AnthropicAPI.usageURL, "https://api.anthropic.com/api/oauth/usage")
+        XCTAssertEqual(ChatGPTAPI.usagePath, "/backend-api/wham/usage")
     }
 }
