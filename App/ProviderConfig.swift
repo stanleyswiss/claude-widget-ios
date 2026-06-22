@@ -9,7 +9,12 @@ protocol ProviderFetchStrategy {
 struct ProviderConfig {
     let provider: Provider
     let displayName: String
+    /// Base page loaded for same-origin fetch.
     let loginURL: URL
+    /// Page shown in the login sheet (where the user actually signs in).
+    let loginPageURL: URL
+    /// Title for the login sheet ("Log in to …").
+    let loginName: String
     let defaultAccentHex: String
     let strategy: ProviderFetchStrategy
 
@@ -17,6 +22,8 @@ struct ProviderConfig {
         provider: .claude,
         displayName: "Claude",
         loginURL: URL(string: ClaudeAPI.base + "/")!,
+        loginPageURL: URL(string: ClaudeAPI.loginURL)!,
+        loginName: "Claude",
         defaultAccentHex: "#FF9500",
         strategy: ClaudeFetchStrategy())
 
@@ -24,6 +31,8 @@ struct ProviderConfig {
         provider: .codex,
         displayName: "Codex",
         loginURL: URL(string: ChatGPTAPI.loginURL)!,
+        loginPageURL: URL(string: ChatGPTAPI.loginURL)!,
+        loginName: "ChatGPT",
         defaultAccentHex: "#30D158",
         strategy: CodexFetchStrategy())
 }
