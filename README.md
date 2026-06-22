@@ -23,11 +23,15 @@ built for personal sideloading (not the App Store).
 
 Shows usage for **Claude** and **Codex** (the ChatGPT-plan coding allowance).
 Each placed widget is configured individually (long-press → **Edit Widget**) to
-show Claude, Codex, or both. Requires **iOS 17+**. Log in to each service once in
-the app (email / Apple for Claude; your normal ChatGPT login for Codex). Codex
-usage is read from `chatgpt.com/backend-api/wham/usage` via your logged-in
-session — only the Codex 5-hour and weekly rate-limit windows are available, not
-ChatGPT chat message caps.
+show Claude, Codex, or both. Requires **iOS 17+**.
+
+- **Claude** — log in once in the app (email or Apple).
+- **Codex** — paste your Codex CLI token: on your Mac run `cat ~/.codex/auth.json`
+  and paste the output into **Set Codex token**. The app calls
+  `chatgpt.com/backend-api/wham/usage` with that OAuth token (the only Codex-usage
+  surface a third-party app can authenticate against — the web session is
+  sentinel-gated), stores it in the Keychain, and auto-refreshes it. Only the 5h
+  and weekly rate-limit windows are available, not ChatGPT chat message caps.
 
 ## Appearance & refresh
 

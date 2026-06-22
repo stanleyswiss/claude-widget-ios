@@ -137,6 +137,25 @@ stored credentials:
 - **`AppIntentConfiguration` migration** — placed widgets may need re-adding once
   the configuration type changes; acceptable for a personal install.
 
+## Implementation note (2026-06-22) — Codex auth pivot
+
+The webview/cookie approach for Codex (above) proved unworkable on real, current
+ChatGPT and was replaced:
+
+- `/backend-api/wham/usage` is **sentinel/proof-of-work gated** for web sessions:
+  cookie-only returns `401`, `/api/auth/session` no longer exposes an access
+  token, and no token is recoverable from the page. The web Codex usage pages
+  also redirect to home for accounts without web Codex Cloud.
+- Confirmed against **CodexBar** (the reference app): its API path reuses the
+  **Codex CLI token from `~/.codex/auth.json`**; its web path only DOM-scrapes.
+- **Shipped approach:** the user pastes their `~/.codex/auth.json` once
+  (`Set Codex token`); the app stores the OAuth token in the Keychain
+  (`CodexTokenStore`), calls `/wham/usage` with `Authorization: Bearer` +
+  `ChatGPT-Account-Id`, and refreshes on `401` via `auth.openai.com/oauth/token`
+  (`CodexAuth`, `CodexUsageClient`). No ChatGPT webview login for Codex; Codex
+  background refresh works (plain `URLSession`). `ProviderConfig.usesWebView`
+  distinguishes web-login (Claude) from token-paste (Codex) providers.
+
 ## Out of scope
 
 - Consumer ChatGPT message caps (no data source).
