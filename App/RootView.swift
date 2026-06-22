@@ -3,8 +3,7 @@ import ClaudeUsageCore
 
 struct RootView: View {
     @EnvironmentObject var model: AppModel
-    @State private var showLogin = false
-    @State private var showCodexLogin = false
+    @State private var loginProvider: Provider?
 
     private var claude: Provider { .claude }
 
@@ -39,13 +38,13 @@ struct RootView: View {
                 .buttonStyle(.borderedProminent)
                 .disabled(model.isRefreshing)
 
-                Button { showLogin = true } label: {
+                Button { loginProvider = .claude } label: {
                     Label((model.needsLogin[claude] ?? false) ? "Log in to Claude" : "Re-login to Claude",
                           systemImage: "person.crop.circle")
                 }
                 .font(.callout)
 
-                Button { showCodexLogin = true } label: {
+                Button { loginProvider = .codex } label: {
                     Label((model.needsLogin[.codex] ?? false) ? "Log in to ChatGPT" : "Re-login to ChatGPT",
                           systemImage: "person.crop.circle.badge.plus")
                 }
@@ -58,23 +57,18 @@ struct RootView: View {
                     NavigationLink { SettingsView() } label: { Image(systemName: "gear") }
                 }
             }
-            .onChange(of: model.needsLogin[claude] ?? false) { needs in if needs { showLogin = true } }
-            .sheet(isPresented: $showLogin) {
-                LoginSheet(webView: model.service(claude).webView) {
-                    showLogin = false
-                    Task { await model.refresh(claude) }
-                }
-            }
-            .sheet(isPresented: $showCodexLogin) {
-                LoginSheet(webView: model.service(.codex).webView) {
-                    showCodexLogin = false
-                    Task { await model.refresh(.codex) }
+            .onChange(of: model.needsLogin[claude] ?? false) { needs in if needs { loginProvider = .claude } }
+            .sheet(item: $loginProvider) { provider in
+                LoginSheet(webView: model.service(provider).webView) {
+                    let p = provider
+                    loginProvider = nil
+                    Task { await model.refresh(p) }
                 }
             }
             .task {
                 await model.refresh(claude)
                 await model.refresh(.codex)
-                if model.snapshots[claude] == nil { showLogin = true }
+                if model.snapshots[claude] == nil { loginProvider = .claude }
             }
         }
     }
