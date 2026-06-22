@@ -60,8 +60,7 @@ struct RootView: View {
             .onChange(of: model.needsLogin[claude] ?? false) { needs in if needs { loginProvider = .claude } }
             .sheet(item: $loginProvider) { provider in
                 let service = model.service(provider)
-                LoginSheet(webView: service.webView,
-                           url: service.config.loginPageURL,
+                LoginSheet(service: service,
                            title: "Log in to \(service.config.loginName)") {
                     loginProvider = nil
                     Task { await model.refresh(provider) }

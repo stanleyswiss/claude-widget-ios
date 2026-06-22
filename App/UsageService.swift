@@ -5,13 +5,16 @@ import ClaudeUsageCore
 /// Owns a persistent WKWebView signed into one provider and fetches usage by
 /// running JS inside the page (cookies + Cloudflare handled by the browser).
 @MainActor
-final class UsageService: NSObject, WKNavigationDelegate {
+final class UsageService: NSObject, WKNavigationDelegate, WKUIDelegate {
     struct JSResult { let status: Int; let toLogin: Bool; let body: String }
 
     let config: ProviderConfig
     let webView: WKWebView
     let store: SharedStore
     var provider: Provider { config.provider }
+
+    /// Set by the login sheet so OAuth popups (Sign in with Apple/Google) can be presented.
+    weak var popupHost: PopupHost?
 
     private var loadContinuations: [CheckedContinuation<Void, Never>] = []
     private var isLoaded = false
@@ -20,10 +23,12 @@ final class UsageService: NSObject, WKNavigationDelegate {
         self.config = config
         let webConfig = WKWebViewConfiguration()
         webConfig.websiteDataStore = .default()
+        webConfig.preferences.javaScriptCanOpenWindowsAutomatically = true
         self.webView = WKWebView(frame: .zero, configuration: webConfig)
         self.store = store
         super.init()
         self.webView.navigationDelegate = self
+        self.webView.uiDelegate = self
     }
 
     func loadSite() {
@@ -31,9 +36,35 @@ final class UsageService: NSObject, WKNavigationDelegate {
         webView.load(URLRequest(url: config.loginURL))
     }
 
-    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { isLoaded = true; resumeWaiters() }
-    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { resumeWaiters() }
-    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { resumeWaiters() }
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        guard webView === self.webView else { return }
+        isLoaded = true; resumeWaiters()
+    }
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        guard webView === self.webView else { return }
+        resumeWaiters()
+    }
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        guard webView === self.webView else { return }
+        resumeWaiters()
+    }
+
+    // MARK: WKUIDelegate — OAuth popups
+
+    /// A `window.open(...)` (Sign in with Apple/Google) — return a real child web
+    /// view so the opener link + postMessage callback survive; present it via the host.
+    func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
+                 for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
+        let popup = WKWebView(frame: .zero, configuration: configuration)
+        popup.uiDelegate = self
+        popupHost?.popup = popup
+        return popup
+    }
+
+    /// `window.close()` after the OAuth handshake — dismiss the popup.
+    func webViewDidClose(_ webView: WKWebView) {
+        if webView === popupHost?.popup { popupHost?.popup = nil }
+    }
 
     private func resumeWaiters() {
         let conts = loadContinuations; loadContinuations.removeAll(); conts.forEach { $0.resume() }
