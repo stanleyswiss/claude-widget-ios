@@ -30,7 +30,11 @@ struct RootView: View {
                 }
 
                 if let err = model.lastError[claude] {
-                    Text("Last issue: \(err)").font(.caption2).foregroundStyle(.orange)
+                    Text("Claude: \(err)").font(.caption2).foregroundStyle(.orange)
+                }
+                if let err = model.lastError[.codex] {
+                    Text("Codex: \(err)").font(.caption2).foregroundStyle(.orange)
+                        .textSelection(.enabled)
                 }
                 Button { Task { await model.refreshAll() } } label: {
                     Label(model.isRefreshing ? "Refreshing…" : "Refresh now", systemImage: "arrow.clockwise")
