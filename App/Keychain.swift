@@ -2,13 +2,12 @@ import Foundation
 import Security
 import ClaudeUsageCore
 
-/// Cookie header + UA (and Codex account id) harvested from the logged-in
-/// webview, replayed by the background URLSession fetch. Sensitive — Keychain
-/// only, never UserDefaults, never logged.
+/// Cookie header + UA harvested from the logged-in webview, replayed by the
+/// background URLSession fetch. Sensitive — Keychain only, never UserDefaults,
+/// never logged.
 struct Credentials: Codable {
     let cookieHeader: String
     let userAgent: String
-    var accountId: String? = nil
 }
 
 enum Keychain {

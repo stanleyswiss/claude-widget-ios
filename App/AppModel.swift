@@ -43,7 +43,6 @@ final class AppModel: ObservableObject {
     func setCodexToken(fromPastedJSON text: String) async -> Bool {
         guard let token = CodexAuth.parseAuthJSON(text) else { return false }
         CodexTokenStore.save(token)
-        store.accountId = token.accountId
         needsLogin[.codex] = false
         await refresh(.codex)
         return true
@@ -102,6 +101,6 @@ final class AppModel: ObservableObject {
         let mine = cookies.filter { bare.contains($0.domain.replacingOccurrences(of: "www.", with: "")) || $0.domain.contains(bare) }
         guard !mine.isEmpty else { return }
         let header = mine.map { "\($0.name)=\($0.value)" }.joined(separator: "; ")
-        Keychain.saveCredentials(Credentials(cookieHeader: header, userAgent: ua, accountId: store.accountId), for: p)
+        Keychain.saveCredentials(Credentials(cookieHeader: header, userAgent: ua), for: p)
     }
 }
