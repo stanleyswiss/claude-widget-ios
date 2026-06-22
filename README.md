@@ -19,6 +19,16 @@ built for personal sideloading (not the App Store).
 - Refresh happens on app open and via a best-effort `BGAppRefreshTask`; reset
   countdowns tick live on the widget.
 
+## Providers
+
+Shows usage for **Claude** and **Codex** (the ChatGPT-plan coding allowance).
+Each placed widget is configured individually (long-press → **Edit Widget**) to
+show Claude, Codex, or both. Requires **iOS 17+**. Log in to each service once in
+the app (email / Apple for Claude; your normal ChatGPT login for Codex). Codex
+usage is read from `chatgpt.com/backend-api/wham/usage` via your logged-in
+session — only the Codex 5-hour and weekly rate-limit windows are available, not
+ChatGPT chat message caps.
+
 ## Appearance & refresh
 
 - **Accent color:** pick your widget color in **Settings → Appearance** (presets
@@ -35,7 +45,7 @@ built for personal sideloading (not the App Store).
 ## Project layout
 
 ```
-Core/        Swift package — pure logic (models, parsing, store, fetcher), 34 unit tests
+Core/        Swift package — pure logic (models, parsing, store, fetchers), 40 unit tests
 App/         SwiftUI host app (login, WebView fetch, background refresh, settings)
 Widget/      WidgetKit extension (timeline provider + views)
 project.yml  XcodeGen spec (run `xcodegen generate` to (re)create the .xcodeproj)
