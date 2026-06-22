@@ -9,10 +9,11 @@ public enum ClaudeAPI {
 
 public enum ChatGPTAPI {
     public static let base = "https://chatgpt.com"
-    public static let sessionPath = "/api/auth/session"
     public static let usagePath = "/backend-api/wham/usage"
-    public static let usagePageURL = base + "/codex/cloud/settings/analytics#usage"
     public static let loginURL = base + "/"
+    // Codex CLI OAuth (token pasted from ~/.codex/auth.json; refreshed as needed).
+    public static let oauthClientID = "app_EMoamEEZ73f0CkXaXp7hrann"
+    public static let oauthTokenURL = "https://auth.openai.com/oauth/token"
 }
 
 public enum AppConfig {

@@ -33,8 +33,20 @@ final class AppModel: ObservableObject {
             snapshots[c.provider] = store.snapshot(for: c.provider)
             needsLogin[c.provider] = store.authState(for: c.provider) == .needsLogin
             accents[c.provider] = store.accentColorHex(for: c.provider) ?? c.defaultAccentHex
-            svc[c.provider]?.loadSite()
+            if c.usesWebView { svc[c.provider]?.loadSite() }
         }
+        // Codex auth is a stored token, not a web session.
+        if services[.codex] != nil { needsLogin[.codex] = CodexTokenStore.load() == nil }
+    }
+
+    /// Store a pasted ~/.codex/auth.json and refresh Codex usage.
+    func setCodexToken(fromPastedJSON text: String) async -> Bool {
+        guard let token = CodexAuth.parseAuthJSON(text) else { return false }
+        CodexTokenStore.save(token)
+        store.accountId = token.accountId
+        needsLogin[.codex] = false
+        await refresh(.codex)
+        return true
     }
 
     func service(_ p: Provider) -> UsageService { services[p]! }
@@ -65,17 +77,20 @@ final class AppModel: ObservableObject {
 
     func logout(_ p: Provider) async {
         guard let service = services[p] else { return }
-        await service.clearSession()
+        if service.config.usesWebView {
+            await service.clearSession()
+            service.loadSite()
+        }
         Keychain.deleteCredentials(for: p)
+        if p == .codex { CodexTokenStore.delete() }
         snapshots[p] = nil
         needsLogin[p] = true
-        service.loadSite()
         WidgetCenter.shared.reloadAllTimelines()
     }
 
     /// Harvest cookies + UA for the background URLSession path.
     private func harvest(_ p: Provider) async {
-        guard let service = services[p] else { return }
+        guard let service = services[p], service.config.usesWebView else { return }
         let ua = await service.evalJS("return navigator.userAgent;")
         guard let ua, !ua.isEmpty else { return }
         let cookieStore = service.webView.configuration.websiteDataStore.httpCookieStore

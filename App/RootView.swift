@@ -1,9 +1,20 @@
 import SwiftUI
 import ClaudeUsageCore
 
+enum RootSheet: Identifiable {
+    case webLogin(Provider)
+    case codexToken
+    var id: String {
+        switch self {
+        case .webLogin(let p): return "login-\(p.rawValue)"
+        case .codexToken: return "codex-token"
+        }
+    }
+}
+
 struct RootView: View {
     @EnvironmentObject var model: AppModel
-    @State private var loginProvider: Provider?
+    @State private var sheet: RootSheet?
 
     private var claude: Provider { .claude }
 
@@ -22,6 +33,7 @@ struct RootView: View {
                         Text("Log in and refresh.").font(.subheadline).foregroundStyle(.secondary)
                     }
                 }
+
                 if let cx = model.snapshots[.codex] {
                     Divider()
                     Text("Codex").font(.caption).bold().foregroundStyle(.secondary)
@@ -33,24 +45,24 @@ struct RootView: View {
                     Text("Claude: \(err)").font(.caption2).foregroundStyle(.orange)
                 }
                 if let err = model.lastError[.codex] {
-                    Text("Codex: \(err)").font(.caption2).foregroundStyle(.orange)
-                        .textSelection(.enabled)
+                    Text("Codex: \(err)").font(.caption2).foregroundStyle(.orange).textSelection(.enabled)
                 }
+
                 Button { Task { await model.refreshAll() } } label: {
                     Label(model.isRefreshing ? "Refreshing…" : "Refresh now", systemImage: "arrow.clockwise")
                 }
                 .buttonStyle(.borderedProminent)
                 .disabled(model.isRefreshing)
 
-                Button { loginProvider = .claude } label: {
+                Button { sheet = .webLogin(claude) } label: {
                     Label((model.needsLogin[claude] ?? false) ? "Log in to Claude" : "Re-login to Claude",
                           systemImage: "person.crop.circle")
                 }
                 .font(.callout)
 
-                Button { loginProvider = .codex } label: {
-                    Label((model.needsLogin[.codex] ?? false) ? "Log in to ChatGPT" : "Re-login to ChatGPT",
-                          systemImage: "person.crop.circle.badge.plus")
+                Button { sheet = .codexToken } label: {
+                    Label((model.needsLogin[.codex] ?? false) ? "Set Codex token" : "Update Codex token",
+                          systemImage: "key")
                 }
                 .font(.callout)
             }
@@ -61,19 +73,25 @@ struct RootView: View {
                     NavigationLink { SettingsView() } label: { Image(systemName: "gear") }
                 }
             }
-            .onChange(of: model.needsLogin[claude] ?? false) { needs in if needs { loginProvider = .claude } }
-            .sheet(item: $loginProvider) { provider in
-                let service = model.service(provider)
-                LoginSheet(service: service,
-                           title: "Log in to \(service.config.loginName)") {
-                    loginProvider = nil
-                    Task { await model.refresh(provider) }
+            .onChange(of: model.needsLogin[claude] ?? false) { needs in if needs { sheet = .webLogin(claude) } }
+            .sheet(item: $sheet) { which in
+                switch which {
+                case .webLogin(let p):
+                    let service = model.service(p)
+                    LoginSheet(service: service, title: "Log in to \(service.config.loginName)") {
+                        sheet = nil
+                        Task { await model.refresh(p) }
+                    }
+                case .codexToken:
+                    CodexTokenSheet(
+                        onSave: { text in sheet = nil; Task { _ = await model.setCodexToken(fromPastedJSON: text) } },
+                        onCancel: { sheet = nil })
                 }
             }
             .task {
                 await model.refresh(claude)
                 await model.refresh(.codex)
-                if model.snapshots[claude] == nil { loginProvider = .claude }
+                if model.snapshots[claude] == nil { sheet = .webLogin(claude) }
             }
         }
     }
@@ -98,6 +116,37 @@ struct WindowRow: View {
             }
             ProgressView(value: min(window.utilization, 100), total: 100).tint(color)
             Text("resets \(window.resetsAt, style: .relative)").font(.caption).foregroundStyle(.secondary)
+        }
+    }
+}
+
+/// Paste ~/.codex/auth.json to authenticate Codex (the only working Codex path).
+struct CodexTokenSheet: View {
+    let onSave: (String) -> Void
+    let onCancel: () -> Void
+    @State private var text = ""
+
+    var body: some View {
+        NavigationStack {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("On your Mac run `cat ~/.codex/auth.json` and paste the whole output here. The token is stored only in this device's Keychain and refreshed automatically.")
+                    .font(.footnote).foregroundStyle(.secondary)
+                TextEditor(text: $text)
+                    .font(.system(.caption, design: .monospaced))
+                    .autocorrectionDisabled()
+                    .textInputAutocapitalization(.never)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(.quaternary))
+            }
+            .padding()
+            .navigationTitle("Codex token")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel", action: onCancel) }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") { onSave(text) }.disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            }
         }
     }
 }

@@ -89,7 +89,7 @@ final class UsageService: NSObject, WKNavigationDelegate, WKUIDelegate {
 
     /// Runs the provider strategy; persists snapshot + auth on success.
     func refresh() async -> UsageFetchOutcome {
-        await waitForLoad()
+        if config.usesWebView { await waitForLoad() }
         let outcome = await config.strategy.fetch(self)
         switch outcome {
         case .success(let snap):
