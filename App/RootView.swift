@@ -40,6 +40,9 @@ struct RootView: View {
             if let snap = model.snapshots[p] {
                 WindowRow(title: "5H", window: snap.fiveHour, provider: p)
                 WindowRow(title: "1W", window: snap.sevenDay, provider: p)
+                if let s = snap.scoped {
+                    WindowRow(title: s.label.uppercased(), window: s.asWindow, provider: p)
+                }
                 Text("Updated \(snap.fetchedAt, style: .relative) ago")
                     .font(.caption).foregroundStyle(.secondary)
             } else {

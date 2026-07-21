@@ -20,6 +20,12 @@ struct UsageWidgetView: View {
     private var showClaude: Bool { entry.choice == .claude || entry.choice == .both }
     private var showCodex: Bool { entry.choice == .codex || entry.choice == .both }
 
+    /// " · Fable 30%" for the model-scoped weekly limit, or "" when absent.
+    private func scopedSuffix(_ snap: UsageSnapshot) -> String {
+        guard let s = snap.scoped else { return "" }
+        return " · \(s.label) \(UsageFormat.percent(s.utilization))"
+    }
+
     @ViewBuilder private var content: some View {
         switch family {
         case .systemSmall:          smallView
@@ -60,6 +66,9 @@ struct UsageWidgetView: View {
             if let snap {
                 Bar(title: "5H", window: snap.fiveHour, accent: accent)
                 Bar(title: "1W", window: snap.sevenDay, accent: accent)
+                if let s = snap.scoped {
+                    Bar(title: s.label.uppercased(), window: s.asWindow, accent: accent)
+                }
             } else { Text("Tap to log in").font(.caption2).foregroundStyle(.secondary) }
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -69,7 +78,7 @@ struct UsageWidgetView: View {
     @ViewBuilder private var rectView: some View {
         VStack(alignment: .leading, spacing: 2) {
             if entry.choice == .both {
-                if let c = entry.claude { Text("Claude 5H \(UsageFormat.percent(c.fiveHour.utilization)) · 1W \(UsageFormat.percent(c.sevenDay.utilization))").font(.caption2) }
+                if let c = entry.claude { Text("Claude 5H \(UsageFormat.percent(c.fiveHour.utilization)) · 1W \(UsageFormat.percent(c.sevenDay.utilization))\(scopedSuffix(c))").font(.caption2) }
                 if let x = entry.codex  { Text("Codex 5H \(UsageFormat.percent(x.fiveHour.utilization)) · 1W \(UsageFormat.percent(x.sevenDay.utilization))").font(.caption2) }
             } else if showCodex, let x = entry.codex {
                 Text("Codex").font(.caption2).bold()
@@ -77,6 +86,7 @@ struct UsageWidgetView: View {
             } else if let c = entry.claude {
                 Text("Claude").font(.caption2).bold()
                 Text("5H \(UsageFormat.percent(c.fiveHour.utilization)) · 1W \(UsageFormat.percent(c.sevenDay.utilization))").font(.caption)
+                if let s = c.scoped { Text("\(s.label) \(UsageFormat.percent(s.utilization))").font(.caption2).foregroundStyle(.secondary) }
             } else { Text("Tap to log in").font(.caption2) }
         }
     }
@@ -133,18 +143,25 @@ private struct ProviderBlock: View {
                 .font(.caption2).bold()
             Bar(title: "5H", window: snap.fiveHour, accent: accent)
             Bar(title: "1W", window: snap.sevenDay, accent: accent)
+            if let s = snap.scoped {
+                Bar(title: s.label.uppercased(), window: s.asWindow, accent: accent)
+            }
         }.padding(12)
     }
 }
 
 private struct ProviderLine: View {
     let mark: String; let label: String; let snap: UsageSnapshot; let accent: String?
+    private var line: String {
+        var s = "5H \(UsageFormat.percent(snap.fiveHour.utilization)) · WK \(UsageFormat.percent(snap.sevenDay.utilization))"
+        if let sc = snap.scoped { s += " · \(sc.label) \(UsageFormat.percent(sc.utilization))" }
+        return s
+    }
     var body: some View {
         VStack(alignment: .leading, spacing: 1) {
             (Text("\(mark)\u{FE0E} ").foregroundColor(UsageTint.color(hex: accent)) + Text(label).foregroundColor(.secondary))
                 .font(.caption2).bold()
-            Text("5H \(UsageFormat.percent(snap.fiveHour.utilization)) · WK \(UsageFormat.percent(snap.sevenDay.utilization))")
-                .font(.caption2).foregroundStyle(UsageTint.color(hex: accent))
+            Text(line).font(.caption2).foregroundStyle(UsageTint.color(hex: accent))
         }
     }
 }
