@@ -12,6 +12,27 @@ final class ClaudeAuthTests: XCTestCase {
         XCTAssertNil(t?.accountId)
     }
 
+    // The real Keychain blob holds design + MCP creds too (some with empty
+    // accessToken). A blind deep-search could grab the wrong one; we must pick
+    // claudeAiOauth. designOauth is placed first to defeat any ordering luck.
+    func testParseFullKeychainBlobPicksClaude() {
+        let json = """
+        { "designOauth": { "accessToken": "sk-ant-oat01-DESIGN", "refreshToken": "sk-ant-ort01-DESIGN" },
+          "mcpOAuth": { "svc|abc": { "accessToken": "", "serverName": "x" } },
+          "claudeAiOauth": { "accessToken": "sk-ant-oat01-CLAUDE", "refreshToken": "sk-ant-ort01-CLAUDE", "subscriptionType": "max" } }
+        """
+        let t = ClaudeAuth.parseCredentials(json)
+        XCTAssertEqual(t?.accessToken, "sk-ant-oat01-CLAUDE")
+        XCTAssertEqual(t?.refreshToken, "sk-ant-ort01-CLAUDE")
+    }
+
+    // A bare inner object (no claudeAiOauth wrapper) still works via fallback.
+    func testParseInnerObjectFallback() {
+        let t = ClaudeAuth.parseCredentials(#"{"accessToken":"sk-ant-oat01-x","refreshToken":"sk-ant-ort01-y"}"#)
+        XCTAssertEqual(t?.accessToken, "sk-ant-oat01-x")
+        XCTAssertEqual(t?.refreshToken, "sk-ant-ort01-y")
+    }
+
     func testParseBareToken() {
         let t = ClaudeAuth.parseCredentials("  sk-ant-oat01-justthetoken-value-123  ")
         XCTAssertEqual(t?.accessToken, "sk-ant-oat01-justthetoken-value-123")

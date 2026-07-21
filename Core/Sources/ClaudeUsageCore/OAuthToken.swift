@@ -31,4 +31,17 @@ enum JSONSearch {
         }
         return nil
     }
+
+    /// Recursively find the first object value for `key` — used to scope a search
+    /// to one section of a larger blob (e.g. `claudeAiOauth` inside the Claude Code
+    /// Keychain item, which also holds unrelated design/MCP credentials).
+    static func deepObject(_ obj: Any, _ key: String) -> [String: Any]? {
+        if let d = obj as? [String: Any] {
+            if let v = d[key] as? [String: Any] { return v }
+            for (_, v) in d { if let r = deepObject(v, key) { return r } }
+        } else if let a = obj as? [Any] {
+            for v in a { if let r = deepObject(v, key) { return r } }
+        }
+        return nil
+    }
 }

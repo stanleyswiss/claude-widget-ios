@@ -10,10 +10,17 @@ public enum ClaudeAuth {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
 
         if let data = trimmed.data(using: .utf8),
-           let root = try? JSONSerialization.jsonObject(with: data),
-           let access = JSONSearch.deepString(root, "accessToken"), !access.isEmpty {
-            let refresh = JSONSearch.deepString(root, "refreshToken") ?? ""
-            return OAuthToken(accessToken: access, refreshToken: refresh)
+           let root = try? JSONSerialization.jsonObject(with: data) {
+            // The `Claude Code-credentials` Keychain item holds the Claude
+            // subscription token alongside unrelated design + MCP OAuth entries
+            // (some with empty accessToken). Scope the search to `claudeAiOauth`
+            // when present so we never grab the wrong (or an empty) token; fall
+            // back to the whole blob for a bare `{accessToken,refreshToken}` paste.
+            let scope = JSONSearch.deepObject(root, "claudeAiOauth") ?? root
+            if let access = JSONSearch.deepString(scope, "accessToken"), !access.isEmpty {
+                let refresh = JSONSearch.deepString(scope, "refreshToken") ?? ""
+                return OAuthToken(accessToken: access, refreshToken: refresh)
+            }
         }
 
         let bare = trimmed.trimmingCharacters(in: CharacterSet(charactersIn: "\"', "))
