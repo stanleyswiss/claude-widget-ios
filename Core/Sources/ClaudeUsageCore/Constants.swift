@@ -4,7 +4,7 @@ import Foundation
 public enum AnthropicAPI {
     public static let usageURL = "https://api.anthropic.com/api/oauth/usage"
     public static let oauthBeta = "oauth-2025-04-20"
-    public static let oauthTokenURL = "https://console.anthropic.com/v1/oauth/token"
+    public static let oauthTokenURL = "https://api.anthropic.com/v1/oauth/token"
     public static let oauthClientID = "9d1c250a-e61b-44d9-88ed-5944d1962f5e"
 }
 

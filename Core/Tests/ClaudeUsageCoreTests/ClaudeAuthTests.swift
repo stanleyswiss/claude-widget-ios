@@ -25,7 +25,7 @@ final class ClaudeAuthTests: XCTestCase {
 
     func testRefreshRequest() {
         let req = ClaudeAuth.refreshRequest(refreshToken: "r1")
-        XCTAssertEqual(req.url?.absoluteString, "https://console.anthropic.com/v1/oauth/token")
+        XCTAssertEqual(req.url?.absoluteString, "https://api.anthropic.com/v1/oauth/token")
         XCTAssertEqual(req.httpMethod, "POST")
         XCTAssertEqual(req.value(forHTTPHeaderField: "Content-Type"), "application/json")
         let body = try! JSONSerialization.jsonObject(with: req.httpBody!) as! [String: String]

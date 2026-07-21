@@ -19,7 +19,7 @@ struct ProviderSpec {
         provider: .claude,
         displayName: "Claude",
         defaultAccentHex: "#FF9500",
-        tokenHint: "On your Mac run  cat ~/.claude/.credentials.json  and paste the output here.",
+        tokenHint: "On your Mac, paste the output of:\n  security find-generic-password -s \"Claude Code-credentials\" -w\n(newer Claude Code keeps the token in the Keychain). Older installs: cat ~/.claude/.credentials.json",
         parseToken: ClaudeAuth.parseCredentials,
         usageRequest: ClaudeUsageRequest.build,
         parseUsage: { try? UsageParser.parse($0, now: $1) },
