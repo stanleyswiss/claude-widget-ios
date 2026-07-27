@@ -27,6 +27,19 @@ public struct SharedStore {
     private func snapKey(_ p: Provider) -> String { "usage.snapshot.\(p.rawValue)" }
     private func authKey(_ p: Provider) -> String { "usage.authState.\(p.rawValue)" }
     private func accentKey(_ p: Provider) -> String { "usage.accentColorHex.\(p.rawValue)" }
+    private func backoffKey(_ p: Provider) -> String { "usage.backoffUntil.\(p.rawValue)" }
+
+    /// When set and in the future, the usage endpoint rate-limited us (429) and
+    /// callers should skip fetching this provider until then.
+    public func backoffUntil(for p: Provider) -> Date? {
+        let t = defaults.double(forKey: backoffKey(p))
+        return t > 0 ? Date(timeIntervalSince1970: t) : nil
+    }
+
+    public func setBackoffUntil(_ date: Date?, for p: Provider) {
+        if let date { defaults.set(date.timeIntervalSince1970, forKey: backoffKey(p)) }
+        else { defaults.removeObject(forKey: backoffKey(p)) }
+    }
 
     public func saveSnapshot(_ snapshot: UsageSnapshot, for p: Provider) {
         if let data = try? JSONEncoder().encode(snapshot) {

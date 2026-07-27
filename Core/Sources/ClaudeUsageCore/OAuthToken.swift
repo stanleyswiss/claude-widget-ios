@@ -4,6 +4,10 @@ import Foundation
 public enum UsageFetchOutcome: Equatable {
     case success(UsageSnapshot)
     case needsLogin
+    /// HTTP 429: the usage endpoint is rate-limiting us. `retryAfter` is the
+    /// server's Retry-After in seconds when provided. Callers keep the last
+    /// snapshot and back off instead of retrying immediately.
+    case rateLimited(retryAfter: TimeInterval?)
     case transient(String)
 }
 

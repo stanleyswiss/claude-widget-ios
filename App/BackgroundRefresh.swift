@@ -36,14 +36,19 @@ enum BackgroundRefresh {
         guard let store = SharedStore.appGroup() else { return false }
         var anySuccess = false
         for spec in ProviderSpec.all {
-            guard TokenStore.load(for: spec.provider) != nil else { continue }
+            let p = spec.provider
+            guard TokenStore.load(for: p) != nil else { continue }
+            if let until = store.backoffUntil(for: p), Date() < until { continue } // 429 cool-down
             switch await OAuthUsageClient.fetch(spec) {
             case .success(let snap):
-                store.saveSnapshot(snap, for: spec.provider)
-                store.setAuthState(.ok, for: spec.provider)
+                store.saveSnapshot(snap, for: p)
+                store.setAuthState(.ok, for: p)
+                store.setBackoffUntil(nil, for: p)
                 anySuccess = true
             case .needsLogin:
-                store.setAuthState(.needsLogin, for: spec.provider)
+                store.setAuthState(.needsLogin, for: p)
+            case .rateLimited(let retryAfter):
+                store.setBackoffUntil(Date().addingTimeInterval(retryAfter ?? 30 * 60), for: p)
             case .transient:
                 break
             }

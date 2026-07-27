@@ -37,6 +37,17 @@ final class SharedStoreTests: XCTestCase {
         XCTAssertEqual(store.accentColorHex(for: .codex), "#30D158")
     }
 
+    func testBackoffRoundTripAndClear() {
+        let store = SharedStore(defaults: makeDefaults())
+        XCTAssertNil(store.backoffUntil(for: .claude))
+        let until = Date(timeIntervalSince1970: 1_784_000_000)
+        store.setBackoffUntil(until, for: .claude)
+        XCTAssertEqual(store.backoffUntil(for: .claude)?.timeIntervalSince1970 ?? 0, 1_784_000_000, accuracy: 1)
+        XCTAssertNil(store.backoffUntil(for: .codex)) // per-provider
+        store.setBackoffUntil(nil, for: .claude)
+        XCTAssertNil(store.backoffUntil(for: .claude))
+    }
+
     func testOrgAndAccountId() {
         let store = SharedStore(defaults: makeDefaults())
         store.orgId = "org-1"

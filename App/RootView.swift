@@ -10,7 +10,7 @@ struct RootView: View {
             ScrollView {
                 VStack(spacing: 22) {
                     ForEach(model.providers) { providerCard($0) }
-                    Button { Task { await model.refreshAll() } } label: {
+                    Button { Task { await model.refreshAll(force: true) } } label: {
                         Label(model.isRefreshing ? "Refreshing…" : "Refresh now", systemImage: "arrow.clockwise")
                     }
                     .buttonStyle(.borderedProminent)
@@ -81,7 +81,13 @@ struct WindowRow: View {
                 Text(UsageFormat.percent(window.utilization)).font(.headline).foregroundStyle(color)
             }
             ProgressView(value: min(window.utilization, 100), total: 100).tint(color)
-            Text("resets \(window.resetsAt, style: .relative)").font(.caption).foregroundStyle(.secondary)
+            // A placeholder window (e.g. Codex Plus has no 5h window) carries an
+            // epoch-0 reset; don't render it as a nonsensical "56 years" relative date.
+            if window.resetsAt.timeIntervalSince1970 > 1_000_000_000 {
+                Text("resets \(window.resetsAt, style: .relative)").font(.caption).foregroundStyle(.secondary)
+            } else {
+                Text("no reset window").font(.caption).foregroundStyle(.secondary)
+            }
         }
     }
 }
